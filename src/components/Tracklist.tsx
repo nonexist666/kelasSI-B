@@ -4,7 +4,7 @@ import { formatJam } from '../lib/waktu'
 const SIDE = ['A', 'B', 'C', 'D', 'E']
 
 export function Tracklist({ hariIni }: { hariIni: number }) {
-  let no = 0
+  const awal = JADWAL.map((_, i) => JADWAL.slice(0, i).reduce((n, h) => n + h.sesi.length, 0))
   return (
     <section className="block" id="jadwal" aria-labelledby="jadwal-judul">
       <h2 id="jadwal-judul" className="block__title">
@@ -19,8 +19,8 @@ export function Tracklist({ hariIni }: { hariIni: number }) {
             {hari.index === hariIni && <span className="side__today">← hari ini</span>}
           </div>
           <ol className="tracks">
-            {hari.sesi.map((s) => {
-              no += 1
+            {hari.sesi.map((s, j) => {
+              const no = awal[i] + j + 1
               return (
                 <li key={`${s.matkul}-${s.mulai}`} className="track">
                   <span className="track__no">{String(no).padStart(2, '0')}</span>

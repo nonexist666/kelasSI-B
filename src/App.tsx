@@ -1,34 +1,23 @@
-import { Anggota } from './components/Anggota'
-import { Hero } from './components/Hero'
-import { Matkul } from './components/Matkul'
-import { NowPlaying } from './components/NowPlaying'
-import { Papan } from './components/Papan'
+import { Route, Routes } from 'react-router-dom'
 import { Ticker } from './components/Ticker'
-import { Tracklist } from './components/Tracklist'
-import { sekarangWIB } from './lib/waktu'
+import { Topbar } from './components/Topbar'
+import { Admin } from './pages/Admin'
+import { Akun } from './pages/Akun'
+import { Home } from './pages/Home'
+import { Login } from './pages/Login'
 
 export default function App() {
-  const hariIni = sekarangWIB().hari
-
   return (
     <>
       <Ticker />
-      <nav className="nav" aria-label="navigasi">
-        <a href="#jadwal">jadwal</a>
-        <a href="#matkul">matkul</a>
-        <a href="#anggota">anggota</a>
-        <a href="#papan">papan</a>
-      </nav>
-      <main className="page">
-        <Hero />
-        <NowPlaying />
-        <Tracklist hariIni={hariIni} />
-        <div className="split">
-          <Matkul />
-          <Papan />
-        </div>
-        <Anggota />
-      </main>
+      <Topbar />
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/akun" element={<Akun />} />
+        <Route path="/admin" element={<Admin />} />
+        <Route path="*" element={<main className="page page--narrow"><h1 className="block__title">404</h1><p>halaman ini tidak pernah ada. seperti absen kamu minggu lalu.</p></main>} />
+      </Routes>
       <footer className="foot">
         <span>© SI/B. bukan label rekaman.</span>
         <span>semua jam dalam WIB. dosen telat bukan tanggung jawab website.</span>

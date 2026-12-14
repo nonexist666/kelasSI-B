@@ -1,0 +1,386 @@
+import { Hono, type Context, type Next } from 'hono'
+import { serve } from '@hono/node-server'
+import { serveStatic } from '@hono/node-server/serve-static'
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { writeFile, unlink } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import bcrypt from 'bcryptjs'
+import { db, UPLOAD_DIR, DEFAULT_MHS_PASSWORD } from './db'
+
+type User = { id: number; username: string; nama: string; role: 'admin' | 'mahasiswa' }
+type Env = { Variables: { user: User | null } }
+
+const app = new Hono<Env>()
+const PROD = process.env.NODE_ENV === 'production'
+const SESI_HARI = 30
+const COOKIE = 'sib_sesi'
+
+/* ---------- auth ---------- */
+
+app.use('/api/*', async (c, next) => {
+  const token = getCookie(c, COOKIE)
+  let user: User | null = null
+  if (token) {
+    user =
+      (db
+        .prepare(
+          `SELECT u.id, u.username, u.nama, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.token = ? AND s.expires_at > ?`,
+        )
+        .get(token, Date.now()) as User | undefined) ?? null
+  }
+  c.set('user', user)
+  await next()
+})
+
+const perluLogin = async (c: Context<Env>, next: Next) => {
+  if (!c.get('user')) return c.json({ error: 'login dulu' }, 401)
+  await next()
+}
+const perluAdmin = async (c: Context<Env>, next: Next) => {
+  if (c.get('user')?.role !== 'admin') return c.json({ error: 'khusus admin' }, 403)
+  await next()
+}
+
+const percobaan = new Map<string, { n: number; sampai: number }>()
+
+app.post('/api/auth/login', async (c) => {
+  const { username, password } = await c.req.json<{ username?: string; password?: string }>()
+  const key = String(username ?? '').toLowerCase()
+  const p = percobaan.get(key)
+  if (p && p.n >= 5 && p.sampai > Date.now()) return c.json({ error: 'terlalu banyak percobaan, tunggu 5 menit' }, 429)
+
+  const row = db.prepare('SELECT id, password_hash FROM users WHERE username = ?').get(key) as
+    | { id: number; password_hash: string }
+    | undefined
+  if (!row || !bcrypt.compareSync(String(password ?? ''), row.password_hash)) {
+    percobaan.set(key, { n: (p && p.sampai > Date.now() ? p.n : 0) + 1, sampai: Date.now() + 5 * 60_000 })
+    return c.json({ error: 'username atau password salah' }, 401)
+  }
+  percobaan.delete(key)
+  const token = randomBytes(32).toString('hex')
+  db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(
+    token,
+    row.id,
+    Date.now() + SESI_HARI * 86_400_000,
+  )
+  setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Lax', secure: PROD, path: '/', maxAge: SESI_HARI * 86_400 })
+  return c.json({ ok: true })
+})
+
+app.post('/api/auth/logout', (c) => {
+  const token = getCookie(c, COOKIE)
+  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token)
+  deleteCookie(c, COOKIE, { path: '/' })
+  return c.json({ ok: true })
+})
+
+app.get('/api/auth/me', (c) => c.json({ user: c.get('user') }))
+
+app.post('/api/auth/password', perluLogin, async (c) => {
+  const { lama, baru } = await c.req.json<{ lama?: string; baru?: string }>()
+  const u = c.get('user')!
+  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(u.id) as { password_hash: string }
+  if (!bcrypt.compareSync(String(lama ?? ''), row.password_hash)) return c.json({ error: 'password lama salah' }, 400)
+  if (String(baru ?? '').length < 6) return c.json({ error: 'password baru minimal 6 karakter' }, 400)
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(baru), 10), u.id)
+  return c.json({ ok: true })
+})
+
+/* ---------- upload helper ---------- */
+
+const EKSTENSI: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+}
+
+async function simpanFile(file: unknown, jenis: 'image' | 'audio', maksMB: number) {
+  if (!(file instanceof File)) throw new Error('file wajib diisi')
+  const izin = Object.entries(EKSTENSI).filter(([mime]) => mime.startsWith(`${jenis}/`))
+  const dariNama = file.name.split('.').pop()?.toLowerCase().replace('jpeg', 'jpg')
+  const ext = izin.find(([mime]) => mime === file.type)?.[1] ?? izin.find(([, e]) => e === dariNama)?.[1]
+  if (!ext) throw new Error('format file tidak didukung')
+  if (file.size > maksMB * 1024 * 1024) throw new Error(`maksimal ${maksMB} MB`)
+  const nama = `${randomUUID()}.${ext}`
+  await writeFile(join(UPLOAD_DIR, nama), Buffer.from(await file.arrayBuffer()))
+  return nama
+}
+
+async function hapusFile(nama: string) {
+  const path = join(UPLOAD_DIR, nama)
+  if (relative(UPLOAD_DIR, path).startsWith('..')) return
+  await unlink(path).catch(() => {})
+}
+
+const gagal = (c: Context, e: unknown) => c.json({ error: e instanceof Error ? e.message : 'gagal' }, 400)
+const idParam = (c: Context) => Number(c.req.param('id'))
+
+/* ---------- public ---------- */
+
+app.get('/api/public', (c) => {
+  return c.json({
+    mahasiswa: db
+      .prepare("SELECT id, nama, no_absen, jabatan FROM users WHERE role = 'mahasiswa' ORDER BY no_absen, id")
+      .all(),
+    tracks: db.prepare('SELECT id, judul, artis, file FROM tracks ORDER BY urutan, id').all(),
+    photos: db
+      .prepare(
+        `SELECT p.id, p.file, p.caption, p.created_at, p.user_id, u.nama AS uploader
+         FROM photos p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.id DESC`,
+      )
+      .all(),
+    links: db.prepare('SELECT id, label, url, keterangan FROM links ORDER BY urutan, id').all(),
+    announcements: db.prepare('SELECT id, isi, created_at FROM announcements ORDER BY id DESC').all(),
+  })
+})
+
+/* ---------- kas ---------- */
+
+function iuran() {
+  return Number((db.prepare("SELECT value FROM settings WHERE key = 'iuran'").get() as { value: string }).value)
+}
+
+app.get('/api/kas', perluLogin, (c) => {
+  const transaksi = db
+    .prepare(
+      `SELECT k.id, k.tipe, k.jumlah, k.keterangan, k.tanggal, k.user_id, u.nama
+       FROM kas k LEFT JOIN users u ON u.id = k.user_id ORDER BY k.tanggal DESC, k.id DESC`,
+    )
+    .all()
+  const r = db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN tipe='masuk' THEN jumlah END),0) AS masuk,
+              COALESCE(SUM(CASE WHEN tipe='keluar' THEN jumlah END),0) AS keluar FROM kas`,
+    )
+    .get() as { masuk: number; keluar: number }
+  const perMahasiswa = db
+    .prepare(
+      `SELECT u.id, u.nama, u.no_absen, COALESCE(SUM(k.jumlah),0) AS total
+       FROM users u LEFT JOIN kas k ON k.user_id = u.id AND k.tipe = 'masuk'
+       WHERE u.role = 'mahasiswa' GROUP BY u.id ORDER BY u.no_absen, u.id`,
+    )
+    .all()
+  return c.json({ transaksi, ringkasan: { ...r, saldo: r.masuk - r.keluar }, perMahasiswa, iuran: iuran() })
+})
+
+app.post('/api/kas', perluAdmin, async (c) => {
+  const b = await c.req.json<{ tipe?: string; jumlah?: number; keterangan?: string; user_id?: number | null; tanggal?: string }>()
+  const jumlah = Math.round(Number(b.jumlah))
+  if (b.tipe !== 'masuk' && b.tipe !== 'keluar') return c.json({ error: 'tipe tidak valid' }, 400)
+  if (!Number.isFinite(jumlah) || jumlah <= 0) return c.json({ error: 'jumlah harus lebih dari 0' }, 400)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.tanggal))) return c.json({ error: 'tanggal tidak valid' }, 400)
+  db.prepare('INSERT INTO kas (tipe, jumlah, keterangan, user_id, tanggal) VALUES (?, ?, ?, ?, ?)').run(
+    b.tipe,
+    jumlah,
+    String(b.keterangan ?? '').slice(0, 200),
+    b.tipe === 'masuk' && b.user_id ? Number(b.user_id) : null,
+    String(b.tanggal),
+  )
+  return c.json({ ok: true })
+})
+
+app.delete('/api/kas/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM kas WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+app.put('/api/kas/iuran', perluAdmin, async (c) => {
+  const { iuran: v } = await c.req.json<{ iuran?: number }>()
+  const n = Math.round(Number(v))
+  if (!Number.isFinite(n) || n < 0) return c.json({ error: 'iuran tidak valid' }, 400)
+  db.prepare("UPDATE settings SET value = ? WHERE key = 'iuran'").run(String(n))
+  return c.json({ ok: true })
+})
+
+/* ---------- musik ---------- */
+
+app.post('/api/tracks', perluAdmin, async (c) => {
+  try {
+    const body = await c.req.parseBody()
+    const judul = String(body.judul ?? '').trim()
+    if (!judul) throw new Error('judul wajib diisi')
+    const file = await simpanFile(body.file, 'audio', 25)
+    const max = db.prepare('SELECT COALESCE(MAX(urutan),0) AS m FROM tracks').get() as { m: number }
+    db.prepare('INSERT INTO tracks (judul, artis, file, urutan) VALUES (?, ?, ?, ?)').run(
+      judul.slice(0, 120),
+      String(body.artis ?? '').trim().slice(0, 120),
+      file,
+      max.m + 1,
+    )
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.post('/api/tracks/:id/geser', perluAdmin, async (c) => {
+  const { arah } = await c.req.json<{ arah: 'naik' | 'turun' }>()
+  const list = db.prepare('SELECT id FROM tracks ORDER BY urutan, id').all() as { id: number }[]
+  const i = list.findIndex((t) => t.id === idParam(c))
+  const j = arah === 'naik' ? i - 1 : i + 1
+  if (i < 0 || j < 0 || j >= list.length) return c.json({ ok: true })
+  ;[list[i], list[j]] = [list[j], list[i]]
+  const up = db.prepare('UPDATE tracks SET urutan = ? WHERE id = ?')
+  list.forEach((t, k) => up.run(k + 1, t.id))
+  return c.json({ ok: true })
+})
+
+app.delete('/api/tracks/:id', perluAdmin, async (c) => {
+  const t = db.prepare('SELECT file FROM tracks WHERE id = ?').get(idParam(c)) as { file: string } | undefined
+  if (t) {
+    db.prepare('DELETE FROM tracks WHERE id = ?').run(idParam(c))
+    await hapusFile(t.file)
+  }
+  return c.json({ ok: true })
+})
+
+/* ---------- galeri ---------- */
+
+app.post('/api/photos', perluLogin, async (c) => {
+  try {
+    const body = await c.req.parseBody()
+    const file = await simpanFile(body.file, 'image', 8)
+    db.prepare('INSERT INTO photos (file, caption, user_id) VALUES (?, ?, ?)').run(
+      file,
+      String(body.caption ?? '').trim().slice(0, 140),
+      c.get('user')!.id,
+    )
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.delete('/api/photos/:id', perluLogin, async (c) => {
+  const u = c.get('user')!
+  const p = db.prepare('SELECT file, user_id FROM photos WHERE id = ?').get(idParam(c)) as
+    | { file: string; user_id: number | null }
+    | undefined
+  if (!p) return c.json({ ok: true })
+  if (u.role !== 'admin' && p.user_id !== u.id) return c.json({ error: 'bukan foto kamu' }, 403)
+  db.prepare('DELETE FROM photos WHERE id = ?').run(idParam(c))
+  await hapusFile(p.file)
+  return c.json({ ok: true })
+})
+
+/* ---------- links & pengumuman ---------- */
+
+const urlValid = (u: string) => u === '#' || /^https?:\/\/\S+$/i.test(u)
+
+app.post('/api/links', perluAdmin, async (c) => {
+  const b = await c.req.json<{ label?: string; url?: string; keterangan?: string }>()
+  if (!b.label?.trim() || !urlValid(String(b.url ?? ''))) return c.json({ error: 'label/url tidak valid' }, 400)
+  const max = db.prepare('SELECT COALESCE(MAX(urutan),0) AS m FROM links').get() as { m: number }
+  db.prepare('INSERT INTO links (label, url, keterangan, urutan) VALUES (?, ?, ?, ?)').run(
+    b.label.trim(),
+    String(b.url),
+    String(b.keterangan ?? ''),
+    max.m + 1,
+  )
+  return c.json({ ok: true })
+})
+
+app.put('/api/links/:id', perluAdmin, async (c) => {
+  const b = await c.req.json<{ label?: string; url?: string; keterangan?: string }>()
+  if (!b.label?.trim() || !urlValid(String(b.url ?? ''))) return c.json({ error: 'label/url tidak valid' }, 400)
+  db.prepare('UPDATE links SET label = ?, url = ?, keterangan = ? WHERE id = ?').run(
+    b.label.trim(),
+    String(b.url),
+    String(b.keterangan ?? ''),
+    idParam(c),
+  )
+  return c.json({ ok: true })
+})
+
+app.delete('/api/links/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM links WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+app.post('/api/announcements', perluAdmin, async (c) => {
+  const { isi } = await c.req.json<{ isi?: string }>()
+  if (!isi?.trim()) return c.json({ error: 'isi wajib diisi' }, 400)
+  db.prepare('INSERT INTO announcements (isi) VALUES (?)').run(isi.trim().slice(0, 500))
+  return c.json({ ok: true })
+})
+
+app.delete('/api/announcements/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM announcements WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+/* ---------- akun ---------- */
+
+app.get('/api/users', perluAdmin, (c) =>
+  c.json(
+    db
+      .prepare('SELECT id, username, nama, role, no_absen, jabatan FROM users ORDER BY role, no_absen, id')
+      .all(),
+  ),
+)
+
+app.post('/api/users', perluAdmin, async (c) => {
+  const b = await c.req.json<{ username?: string; nama?: string; no_absen?: number }>()
+  const username = String(b.username ?? '').trim().toLowerCase()
+  if (!/^[a-z0-9._-]{3,32}$/.test(username) || !b.nama?.trim()) return c.json({ error: 'username/nama tidak valid' }, 400)
+  try {
+    db.prepare(
+      "INSERT INTO users (username, nama, role, password_hash, no_absen) VALUES (?, ?, 'mahasiswa', ?, ?)",
+    ).run(username, b.nama.trim(), bcrypt.hashSync(DEFAULT_MHS_PASSWORD, 10), b.no_absen ? Number(b.no_absen) : null)
+  } catch {
+    return c.json({ error: 'username sudah dipakai' }, 400)
+  }
+  return c.json({ ok: true })
+})
+
+app.put('/api/users/:id', perluAdmin, async (c) => {
+  const b = await c.req.json<{ nama?: string; no_absen?: number | null; jabatan?: string | null }>()
+  if (!b.nama?.trim()) return c.json({ error: 'nama wajib diisi' }, 400)
+  db.prepare('UPDATE users SET nama = ?, no_absen = ?, jabatan = ? WHERE id = ?').run(
+    b.nama.trim(),
+    b.no_absen ? Number(b.no_absen) : null,
+    b.jabatan?.trim() || null,
+    idParam(c),
+  )
+  return c.json({ ok: true })
+})
+
+app.post('/api/users/:id/reset', perluAdmin, (c) => {
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ? AND role = 'mahasiswa'").run(
+    bcrypt.hashSync(DEFAULT_MHS_PASSWORD, 10),
+    idParam(c),
+  )
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(idParam(c))
+  return c.json({ ok: true, password: DEFAULT_MHS_PASSWORD })
+})
+
+app.delete('/api/users/:id', perluAdmin, (c) => {
+  db.prepare("DELETE FROM users WHERE id = ? AND role = 'mahasiswa'").run(idParam(c))
+  return c.json({ ok: true })
+})
+
+app.all('/api/*', (c) => c.json({ error: 'tidak ditemukan' }, 404))
+
+/* ---------- static ---------- */
+
+const uploadRoot = relative(process.cwd(), UPLOAD_DIR) || '.'
+app.use('/uploads/*', serveStatic({ root: uploadRoot, rewriteRequestPath: (p) => p.replace(/^\/uploads/, '') }))
+
+if (PROD) {
+  app.use('/*', serveStatic({ root: 'dist' }))
+  app.get('*', serveStatic({ path: 'dist/index.html' }))
+}
+
+const port = Number(process.env.PORT ?? 3001)
+serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, () => console.log(`SI/B server di :${port}`))

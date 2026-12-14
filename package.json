@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite --host 0.0.0.0\"",
     "build": "tsc -b && vite build",
+    "start": "NODE_ENV=production tsx server/index.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -14,15 +15,21 @@
     "@fontsource/courier-prime": "^5.3.1",
     "@fontsource/permanent-marker": "^5.3.1",
     "@fontsource/unifrakturmaguntia": "^5.3.1",
+    "@hono/node-server": "^2.1.11",
+    "bcryptjs": "^3.0.3",
+    "hono": "^5.0.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.1.0",
     "oxlint": "^1.94.0",
+    "tsx": "^4.23.16",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }

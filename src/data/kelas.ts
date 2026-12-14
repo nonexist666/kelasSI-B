@@ -19,7 +19,6 @@ export type Hari = {
 export const KELAS = {
   kode: 'SI/B',
   nama: 'Sistem Informasi B',
-  jumlahMahasiswa: 28,
 }
 
 export const JADWAL: Hari[] = [
@@ -59,18 +58,4 @@ export const JADWAL: Hari[] = [
       { matkul: 'Struktur Data', jenis: 'Praktek', ruang: 'Lab 2', sks: 2, mulai: '14:00', selesai: '15:30' },
     ],
   },
-]
-
-/** Ganti dengan nama asli. Urutan = nomor absen. */
-export const MAHASISWA: { nama: string; peran?: string }[] = Array.from(
-  { length: KELAS.jumlahMahasiswa },
-  (_, i) => ({ nama: `Mahasiswa ${String(i + 1).padStart(2, '0')}` }),
-)
-MAHASISWA[0].peran = 'ketua kelas'
-MAHASISWA[1].peran = 'wakil'
-MAHASISWA[2].peran = 'sekretaris'
-MAHASISWA[3].peran = 'bendahara'
-
-export const PENGUMUMAN: { tanggal: string; isi: string }[] = [
-  { tanggal: '—', isi: 'Belum ada pengumuman. Edit di src/data/kelas.ts.' },
 ]

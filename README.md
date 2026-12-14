@@ -1,11 +1,30 @@
 # SI/B
 
-Website kelas Sistem Informasi B. Vite + React + TypeScript.
+Website kelas Sistem Informasi B. Vite + React + TypeScript di frontend, Hono + SQLite (`node:sqlite`) di backend. Butuh Node.js 24+.
 
 ```bash
 npm install
-npm run dev     # http://localhost:5173
-npm run build   # output di dist/
+npm run dev     # web http://localhost:5173, api :3001
+npm run build && npm start   # production, satu server di PORT (default 3001)
 ```
 
-Semua data (jadwal, nama mahasiswa, pengumuman) ada di `src/data/kelas.ts`.
+## Akun
+
+Dibuat otomatis saat database pertama kali dibuat:
+
+| role | username | password default |
+| --- | --- | --- |
+| admin | `admin` | `admin-sib` (atau env `ADMIN_PASSWORD`) |
+| mahasiswa | `mhs01` … `mhs28` | `sib12345` (atau env `DEFAULT_MHS_PASSWORD`) |
+
+Ganti password setelah login (menu nama di kanan atas). Nama asli mahasiswa diubah admin di Panel admin → akun.
+
+## Hak akses
+
+- **Admin:** musik beranda, uang kas, pengumuman, direct link, akun mahasiswa, hapus foto galeri.
+- **Mahasiswa:** upload/hapus foto sendiri di galeri, lihat uang kas, ganti password.
+- **Tamu:** jadwal, link, galeri, musik. Uang kas hanya untuk yang login.
+
+## Data
+
+Database dan file upload ada di `data/` (atau env `DATA_DIR`). Jadwal kuliah ada di `src/data/kelas.ts`.

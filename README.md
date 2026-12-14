@@ -1,6 +1,6 @@
 # SI/B
 
-Website kelas Sistem Informasi B. Vite + React + TypeScript di frontend, Hono + SQLite (`node:sqlite`) di backend. Butuh Node.js 24+.
+Website kelas Sistem Informasi B. Vite + React + TypeScript di frontend, Hono + SQLite (`node:sqlite`) di backend. Butuh Node.js 24+ dan `ffmpeg` (untuk memotong video pendek; path bisa diatur lewat env `FFMPEG_PATH` / `FFPROBE_PATH`).
 
 ```bash
 npm install
@@ -22,7 +22,7 @@ Ganti password setelah login (menu nama di kanan atas). Nama asli mahasiswa diub
 ## Hak akses
 
 - **Admin:** musik beranda, uang kas, tugas kelompok (buat kelompok, acc/tolak anggota), pengumuman, direct link, akun mahasiswa, hapus foto galeri.
-- **Mahasiswa:** pilih kelompok (menunggu acc admin), upload/hapus foto sendiri di galeri, lihat uang kas, ganti password.
+- **Mahasiswa:** pilih kelompok (menunggu acc admin), upload/hapus foto & video pendek (maks 30 detik, video panjang dipotong) sendiri di galeri, lihat uang kas, ganti password.
 - **Tamu:** jadwal, link, kelompok, galeri, musik. Uang kas hanya untuk yang login.
 
 ## Data

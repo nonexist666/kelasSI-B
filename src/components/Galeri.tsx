@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, fileUrl, tanggalPendek, type Photo } from '../lib/api'
+import { api, fileUrl, tanggalPendek, type Photo, type Video } from '../lib/api'
 import { useStore } from '../lib/store'
+import { VideoPendek } from './VideoPendek'
 
-export function Galeri({ photos }: { photos: Photo[] }) {
+export function Galeri({ photos, videos }: { photos: Photo[]; videos: Video[] }) {
   const { user, muatUlang } = useStore()
   const [lihat, setLihat] = useState<Photo | null>(null)
   const [kirim, setKirim] = useState(false)
@@ -52,7 +53,7 @@ export function Galeri({ photos }: { photos: Photo[] }) {
         </form>
       ) : (
         <p className="hint">
-          <Link to="/login">login</Link> buat upload foto.
+          <Link to="/login">login</Link> buat upload foto & video.
         </p>
       )}
 
@@ -70,6 +71,8 @@ export function Galeri({ photos }: { photos: Photo[] }) {
           ))}
         </ul>
       )}
+
+      <VideoPendek videos={videos} />
 
       {lihat && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="foto" onClick={() => setLihat(null)}>

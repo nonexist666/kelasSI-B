@@ -5,7 +5,9 @@ import bcrypt from 'bcryptjs'
 
 export const DATA_DIR = process.env.DATA_DIR ?? join(process.cwd(), 'data')
 export const UPLOAD_DIR = join(DATA_DIR, 'uploads')
+export const TMP_DIR = join(DATA_DIR, 'tmp')
 mkdirSync(UPLOAD_DIR, { recursive: true })
+mkdirSync(TMP_DIR, { recursive: true })
 
 export const db = new DatabaseSync(join(DATA_DIR, 'sib.db'))
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
@@ -41,6 +43,16 @@ CREATE TABLE IF NOT EXISTS photos (
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS videos (
+  id INTEGER PRIMARY KEY,
+  file TEXT NOT NULL,
+  poster TEXT NOT NULL,
+  caption TEXT NOT NULL DEFAULT '',
+  durasi REAL NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS links (
   id INTEGER PRIMARY KEY,
   label TEXT NOT NULL,

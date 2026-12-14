@@ -3,10 +3,12 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { writeFile, unlink } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import bcrypt from 'bcryptjs'
-import { db, UPLOAD_DIR, DEFAULT_MHS_PASSWORD } from './db'
+import { db, UPLOAD_DIR, TMP_DIR, DEFAULT_MHS_PASSWORD } from './db'
 
 type User = { id: number; username: string; nama: string; role: 'admin' | 'mahasiswa' }
 type Env = { Variables: { user: User | null } }
@@ -134,6 +136,12 @@ app.get('/api/public', (c) => {
       .prepare("SELECT id, nama, no_absen, jabatan FROM users WHERE role = 'mahasiswa' ORDER BY no_absen, id")
       .all(),
     tracks: db.prepare('SELECT id, judul, artis, file FROM tracks ORDER BY urutan, id').all(),
+    videos: db
+      .prepare(
+        `SELECT v.id, v.file, v.poster, v.caption, v.durasi, v.created_at, v.user_id, u.nama AS uploader
+         FROM videos v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.id DESC`,
+      )
+      .all(),
     photos: db
       .prepare(
         `SELECT p.id, p.file, p.caption, p.created_at, p.user_id, u.nama AS uploader
@@ -272,6 +280,100 @@ app.delete('/api/photos/:id', perluLogin, async (c) => {
   if (u.role !== 'admin' && p.user_id !== u.id) return c.json({ error: 'bukan foto kamu' }, 403)
   db.prepare('DELETE FROM photos WHERE id = ?').run(idParam(c))
   await hapusFile(p.file)
+  return c.json({ ok: true })
+})
+
+/* ---------- video pendek ---------- */
+
+const MAKS_DETIK = 30
+const MAKS_VIDEO_MB = 200
+const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
+const FFPROBE = process.env.FFPROBE_PATH ?? 'ffprobe'
+const exec = promisify(execFile)
+const EKSTENSI_VIDEO = ['mp4', 'webm', 'mov', 'mkv', 'm4v', '3gp', 'avi']
+
+let antrianFfmpeg: Promise<unknown> = Promise.resolve()
+function antre<T>(fn: () => Promise<T>): Promise<T> {
+  const jalan = antrianFfmpeg.then(fn, fn)
+  antrianFfmpeg = jalan.catch(() => {})
+  return jalan
+}
+
+async function durasiVideo(path: string) {
+  const { stdout } = await exec(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', path])
+  const info = JSON.parse(stdout) as { streams?: unknown[]; format?: { duration?: string } }
+  const d = Number(info.format?.duration)
+  if (!info.streams?.length || !Number.isFinite(d) || d <= 0) throw new Error('file ini bukan video')
+  return d
+}
+
+app.post('/api/videos', perluLogin, async (c) => {
+  const body = await c.req.parseBody()
+  const file = body.file
+  if (!(file instanceof File)) return c.json({ error: 'file wajib diisi' }, 400)
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  if (!file.type.startsWith('video/') && !EKSTENSI_VIDEO.includes(ext)) return c.json({ error: 'format video tidak didukung' }, 400)
+  if (file.size > MAKS_VIDEO_MB * 1024 * 1024) return c.json({ error: `video maksimal ${MAKS_VIDEO_MB} MB` }, 400)
+
+  const id = randomUUID()
+  const mentah = join(TMP_DIR, `${id}.${EKSTENSI_VIDEO.includes(ext) ? ext : 'bin'}`)
+  const hasil = `${id}.mp4`
+  const poster = `${id}.jpg`
+  try {
+    await writeFile(mentah, Buffer.from(await file.arrayBuffer()))
+    const total = await durasiVideo(mentah).catch(() => {
+      throw new Error('file ini bukan video atau rusak')
+    })
+    const mulai = Math.max(0, Number(body.mulai) || 0)
+    if (mulai >= total) throw new Error('menit mulai melebihi panjang video')
+    const minta = Number(body.durasi) || MAKS_DETIK
+    const durasi = Math.min(MAKS_DETIK, Math.max(1, minta), total - mulai)
+
+    await antre(async () => {
+      await exec(
+        FFMPEG,
+        ['-y', '-v', 'error', '-ss', mulai.toFixed(2), '-i', mentah, '-t', durasi.toFixed(2),
+          '-map', '0:v:0', '-map', '0:a:0?',
+          '-vf', "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', join(UPLOAD_DIR, hasil)],
+        { timeout: 180_000 },
+      )
+      await exec(
+        FFMPEG,
+        ['-y', '-v', 'error', '-ss', Math.min(1, durasi / 2).toFixed(2), '-i', join(UPLOAD_DIR, hasil), '-frames:v', '1', '-vf', 'scale=480:-2', join(UPLOAD_DIR, poster)],
+        { timeout: 60_000 },
+      )
+    })
+    const durasiAkhir = await durasiVideo(join(UPLOAD_DIR, hasil))
+    db.prepare('INSERT INTO videos (file, poster, caption, durasi, user_id) VALUES (?, ?, ?, ?, ?)').run(
+      hasil,
+      poster,
+      String(body.caption ?? '').trim().slice(0, 140),
+      Math.round(durasiAkhir * 10) / 10,
+      c.get('user')!.id,
+    )
+    return c.json({ ok: true })
+  } catch (e) {
+    await hapusFile(hasil)
+    await hapusFile(poster)
+    const pesan = e instanceof Error && !('code' in e) ? e.message : 'gagal memproses video'
+    return c.json({ error: pesan }, 400)
+  } finally {
+    await unlink(mentah).catch(() => {})
+  }
+})
+
+app.delete('/api/videos/:id', perluLogin, async (c) => {
+  const u = c.get('user')!
+  const v = db.prepare('SELECT file, poster, user_id FROM videos WHERE id = ?').get(idParam(c)) as
+    | { file: string; poster: string; user_id: number | null }
+    | undefined
+  if (!v) return c.json({ ok: true })
+  if (u.role !== 'admin' && v.user_id !== u.id) return c.json({ error: 'bukan video kamu' }, 403)
+  db.prepare('DELETE FROM videos WHERE id = ?').run(idParam(c))
+  await hapusFile(v.file)
+  await hapusFile(v.poster)
   return c.json({ ok: true })
 })
 

@@ -37,7 +37,7 @@ export function Home() {
               <Papan items={data.announcements} />
             </div>
             <Kelompok tugas={data.tugas} />
-            <Galeri photos={data.photos} />
+            <Galeri photos={data.photos} videos={data.videos} />
             <Kas />
             <Anggota mahasiswa={data.mahasiswa} />
           </>

@@ -3,6 +3,7 @@ export type User = { id: number; username: string; nama: string; role: Role }
 export type Mahasiswa = { id: number; nama: string; no_absen: number | null; jabatan: string | null }
 export type Track = { id: number; judul: string; artis: string; file: string }
 export type Photo = { id: number; file: string; caption: string; created_at: string; user_id: number | null; uploader: string | null }
+export type Video = { id: number; file: string; poster: string; caption: string; durasi: number; created_at: string; user_id: number | null; uploader: string | null }
 export type Link = { id: number; label: string; url: string; keterangan: string }
 export type Pengumuman = { id: number; isi: string; created_at: string }
 export type StatusAnggota = 'menunggu' | 'diterima' | 'ditolak'
@@ -22,6 +23,7 @@ export type PublicData = {
   mahasiswa: Mahasiswa[]
   tracks: Track[]
   photos: Photo[]
+  videos: Video[]
   links: Link[]
   announcements: Pengumuman[]
   tugas: Tugas[]

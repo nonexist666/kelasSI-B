@@ -142,6 +142,7 @@ app.get('/api/public', (c) => {
       .all(),
     links: db.prepare('SELECT id, label, url, keterangan FROM links ORDER BY urutan, id').all(),
     announcements: db.prepare('SELECT id, isi, created_at FROM announcements ORDER BY id DESC').all(),
+    tugas: daftarTugas(c.get('user')),
   })
 })
 
@@ -317,6 +318,155 @@ app.post('/api/announcements', perluAdmin, async (c) => {
 
 app.delete('/api/announcements/:id', perluAdmin, (c) => {
   db.prepare('DELETE FROM announcements WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+/* ---------- kelompok ---------- */
+
+type Tugas = { id: number; judul: string; matkul: string; keterangan: string; kuota: number | null; terbuka: number }
+type Kelompok = { id: number; tugas_id: number; nama: string }
+type Anggota = { id: number; kelompok_id: number; user_id: number; nama: string; no_absen: number | null; status: string }
+
+function daftarTugas(user: User | null) {
+  const tugas = db
+    .prepare('SELECT id, judul, matkul, keterangan, kuota, terbuka, created_at FROM tugas ORDER BY id DESC')
+    .all() as Tugas[]
+  const kelompok = db.prepare('SELECT id, tugas_id, nama FROM kelompok ORDER BY id').all() as Kelompok[]
+  const anggota = (
+    db
+      .prepare(
+        `SELECT a.id, a.kelompok_id, a.user_id, a.status, u.nama, u.no_absen
+         FROM anggota_kelompok a JOIN users u ON u.id = a.user_id ORDER BY a.status = 'diterima' DESC, a.id`,
+      )
+      .all() as Anggota[]
+  ).filter((a) => a.status !== 'ditolak' || user?.role === 'admin' || a.user_id === user?.id)
+  return tugas.map((t) => ({
+    ...t,
+    terbuka: !!t.terbuka,
+    kelompok: kelompok
+      .filter((k) => k.tugas_id === t.id)
+      .map((k) => ({ id: k.id, nama: k.nama, anggota: anggota.filter((a) => a.kelompok_id === k.id) })),
+  }))
+}
+
+const jumlahDiterima = (kelompokId: number) =>
+  (db.prepare("SELECT COUNT(*) AS n FROM anggota_kelompok WHERE kelompok_id = ? AND status = 'diterima'").get(kelompokId) as { n: number }).n
+
+function bacaTugas(b: { judul?: string; matkul?: string; keterangan?: string; kuota?: number | string | null }) {
+  const judul = String(b.judul ?? '').trim().slice(0, 120)
+  if (!judul) throw new Error('judul tugas wajib diisi')
+  const kuota = b.kuota === null || b.kuota === '' || b.kuota === undefined ? null : Math.round(Number(b.kuota))
+  if (kuota !== null && (!Number.isFinite(kuota) || kuota < 1 || kuota > 28)) throw new Error('kuota 1–28 orang')
+  return { judul, matkul: String(b.matkul ?? '').slice(0, 80), keterangan: String(b.keterangan ?? '').slice(0, 500), kuota }
+}
+
+app.post('/api/tugas', perluAdmin, async (c) => {
+  try {
+    const b = await c.req.json<{ judul?: string; matkul?: string; keterangan?: string; kuota?: number | null; kelompok?: string[] }>()
+    const t = bacaTugas(b)
+    const nama = (b.kelompok ?? []).map((n) => String(n).trim().slice(0, 60)).filter(Boolean)
+    if (nama.length === 0) throw new Error('minimal 1 kelompok')
+    if (nama.length > 28) throw new Error('maksimal 28 kelompok')
+    const { lastInsertRowid } = db
+      .prepare('INSERT INTO tugas (judul, matkul, keterangan, kuota) VALUES (?, ?, ?, ?)')
+      .run(t.judul, t.matkul, t.keterangan, t.kuota)
+    const ins = db.prepare('INSERT INTO kelompok (tugas_id, nama) VALUES (?, ?)')
+    for (const n of nama) ins.run(lastInsertRowid, n)
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.put('/api/tugas/:id', perluAdmin, async (c) => {
+  try {
+    const b = await c.req.json<{ judul?: string; matkul?: string; keterangan?: string; kuota?: number | null; terbuka?: boolean }>()
+    const id = idParam(c)
+    if (b.judul === undefined && typeof b.terbuka === 'boolean') {
+      db.prepare('UPDATE tugas SET terbuka = ? WHERE id = ?').run(b.terbuka ? 1 : 0, id)
+    } else {
+      const t = bacaTugas(b)
+      db.prepare('UPDATE tugas SET judul = ?, matkul = ?, keterangan = ?, kuota = ? WHERE id = ?').run(t.judul, t.matkul, t.keterangan, t.kuota, id)
+    }
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.delete('/api/tugas/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM tugas WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+app.post('/api/tugas/:id/kelompok', perluAdmin, async (c) => {
+  const { nama } = await c.req.json<{ nama?: string }>()
+  const n = String(nama ?? '').trim().slice(0, 60)
+  if (!n) return c.json({ error: 'nama kelompok wajib diisi' }, 400)
+  if (!db.prepare('SELECT 1 FROM tugas WHERE id = ?').get(idParam(c))) return c.json({ error: 'tugas tidak ada' }, 404)
+  db.prepare('INSERT INTO kelompok (tugas_id, nama) VALUES (?, ?)').run(idParam(c), n)
+  return c.json({ ok: true })
+})
+
+app.put('/api/kelompok/:id', perluAdmin, async (c) => {
+  const { nama } = await c.req.json<{ nama?: string }>()
+  const n = String(nama ?? '').trim().slice(0, 60)
+  if (!n) return c.json({ error: 'nama kelompok wajib diisi' }, 400)
+  db.prepare('UPDATE kelompok SET nama = ? WHERE id = ?').run(n, idParam(c))
+  return c.json({ ok: true })
+})
+
+app.delete('/api/kelompok/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM kelompok WHERE id = ?').run(idParam(c))
+  return c.json({ ok: true })
+})
+
+app.post('/api/kelompok/:id/gabung', perluLogin, (c) => {
+  const user = c.get('user')!
+  if (user.role !== 'mahasiswa') return c.json({ error: 'khusus mahasiswa' }, 403)
+  const k = db
+    .prepare('SELECT k.id, k.tugas_id, t.kuota, t.terbuka FROM kelompok k JOIN tugas t ON t.id = k.tugas_id WHERE k.id = ?')
+    .get(idParam(c)) as { id: number; tugas_id: number; kuota: number | null; terbuka: number } | undefined
+  if (!k) return c.json({ error: 'kelompok tidak ada' }, 404)
+  if (!k.terbuka) return c.json({ error: 'pendaftaran sudah ditutup admin' }, 400)
+  if (k.kuota !== null && jumlahDiterima(k.id) >= k.kuota) return c.json({ error: 'kelompok sudah penuh' }, 400)
+  const lama = db
+    .prepare('SELECT id, status FROM anggota_kelompok WHERE tugas_id = ? AND user_id = ?')
+    .get(k.tugas_id, user.id) as { id: number; status: string } | undefined
+  if (lama?.status === 'diterima') return c.json({ error: 'kamu sudah diterima di kelompok lain. minta admin kalau mau pindah' }, 400)
+  if (lama) {
+    db.prepare("UPDATE anggota_kelompok SET kelompok_id = ?, status = 'menunggu', created_at = datetime('now') WHERE id = ?").run(k.id, lama.id)
+  } else {
+    db.prepare('INSERT INTO anggota_kelompok (tugas_id, kelompok_id, user_id) VALUES (?, ?, ?)').run(k.tugas_id, k.id, user.id)
+  }
+  return c.json({ ok: true })
+})
+
+app.delete('/api/tugas/:id/gabung', perluLogin, (c) => {
+  const r = db
+    .prepare("DELETE FROM anggota_kelompok WHERE tugas_id = ? AND user_id = ? AND status != 'diterima'")
+    .run(idParam(c), c.get('user')!.id)
+  if (!r.changes) return c.json({ error: 'tidak bisa dibatalkan, sudah diterima admin' }, 400)
+  return c.json({ ok: true })
+})
+
+app.put('/api/anggota/:id', perluAdmin, async (c) => {
+  const { status } = await c.req.json<{ status?: string }>()
+  if (status !== 'diterima' && status !== 'ditolak' && status !== 'menunggu') return c.json({ error: 'status tidak valid' }, 400)
+  const a = db.prepare('SELECT kelompok_id, status FROM anggota_kelompok WHERE id = ?').get(idParam(c)) as
+    | { kelompok_id: number; status: string }
+    | undefined
+  if (!a) return c.json({ error: 'data tidak ada' }, 404)
+  if (status === 'diterima' && a.status !== 'diterima') {
+    const kuota = (db.prepare('SELECT t.kuota FROM kelompok k JOIN tugas t ON t.id = k.tugas_id WHERE k.id = ?').get(a.kelompok_id) as { kuota: number | null }).kuota
+    if (kuota !== null && jumlahDiterima(a.kelompok_id) >= kuota) return c.json({ error: 'kelompok sudah penuh' }, 400)
+  }
+  db.prepare('UPDATE anggota_kelompok SET status = ? WHERE id = ?').run(status, idParam(c))
+  return c.json({ ok: true })
+})
+
+app.delete('/api/anggota/:id', perluAdmin, (c) => {
+  db.prepare('DELETE FROM anggota_kelompok WHERE id = ?').run(idParam(c))
   return c.json({ ok: true })
 })
 

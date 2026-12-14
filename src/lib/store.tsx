@@ -24,15 +24,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const r = await api<{ user: User | null }>('/api/auth/me')
     setUser(r.user)
     setSiap(true)
-  }, [])
+    await muatUlang()
+  }, [muatUlang])
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' })
     setUser(null)
-  }, [])
+    await muatUlang()
+  }, [muatUlang])
 
   useEffect(() => {
-    cekUser().catch(() => setSiap(true))
-    muatUlang().catch(() => {})
+    cekUser().catch(() => {
+      setSiap(true)
+      muatUlang().catch(() => {})
+    })
   }, [cekUser, muatUlang])
 
   return <Ctx.Provider value={{ user, siap, data, muatUlang, cekUser, logout }}>{children}</Ctx.Provider>

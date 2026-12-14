@@ -4,6 +4,7 @@ import { Anggota } from '../components/Anggota'
 import { Galeri } from '../components/Galeri'
 import { Hero } from '../components/Hero'
 import { Kas } from '../components/Kas'
+import { Kelompok } from '../components/Kelompok'
 import { Links } from '../components/Links'
 import { Matkul } from '../components/Matkul'
 import { NowPlaying } from '../components/NowPlaying'
@@ -35,6 +36,7 @@ export function Home() {
               <Matkul />
               <Papan items={data.announcements} />
             </div>
+            <Kelompok tugas={data.tugas} />
             <Galeri photos={data.photos} />
             <Kas />
             <Anggota mahasiswa={data.mahasiswa} />

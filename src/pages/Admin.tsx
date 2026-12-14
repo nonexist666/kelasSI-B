@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
-import { api, hariIniISO, rupiah, tanggalPendek, type Akun, type KasData, type Link } from '../lib/api'
+import { JADWAL } from '../data/kelas'
+import { api, hariIniISO, rupiah, tanggalPendek, type Akun, type KasData, type Link, type StatusAnggota, type Tugas } from '../lib/api'
 import { useStore } from '../lib/store'
 
-const TAB = ['kas', 'musik', 'pengumuman', 'link', 'akun'] as const
+const TAB = ['kas', 'kelompok', 'musik', 'pengumuman', 'link', 'akun'] as const
 type Tab = (typeof TAB)[number]
 
 export function Admin() {
-  const { user, siap } = useStore()
+  const { user, siap, data } = useStore()
   const [tab, setTab] = useState<Tab>('kas')
+  const antre = data?.tugas.flatMap((t) => t.kelompok.flatMap((k) => k.anggota)).filter((a) => a.status === 'menunggu').length ?? 0
 
   if (!siap) return null
   if (!user) return <Navigate to="/login" replace />
@@ -24,11 +26,13 @@ export function Admin() {
         {TAB.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'is-aktif' : ''} onClick={() => setTab(t)}>
             {t}
+            {t === 'kelompok' && antre > 0 && <span className="badge">{antre}</span>}
           </button>
         ))}
       </div>
       <div className="tab-isi" role="tabpanel">
         {tab === 'kas' && <AdminKas />}
+        {tab === 'kelompok' && <AdminKelompok />}
         {tab === 'musik' && <AdminMusik />}
         {tab === 'pengumuman' && <AdminPengumuman />}
         {tab === 'link' && <AdminLink />}
@@ -251,6 +255,207 @@ function AdminMusik() {
         </ol>
       </div>
     </div>
+  )
+}
+
+/* ---------- kelompok ---------- */
+
+const MATKUL = [...new Set(JADWAL.flatMap((h) => h.sesi.map((s) => s.matkul)))]
+
+function AdminKelompok() {
+  const { data, muatUlang } = useStore()
+  const { jalan, tampil } = useAksi()
+  const tugas = data?.tugas ?? []
+  const antrian = tugas.flatMap((t) =>
+    t.kelompok.flatMap((k) => k.anggota.filter((a) => a.status === 'menunggu').map((a) => ({ ...a, kelompok: k.nama, tugas: t.judul }))),
+  )
+
+  const ubah = (fn: () => Promise<unknown>, sukses?: string) => jalan(fn, sukses).then((ok) => (muatUlang(), ok))
+  const status = (id: number, s: StatusAnggota) => ubah(() => api(`/api/anggota/${id}`, { method: 'PUT', json: { status: s } }))
+
+  async function buat(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const f = Object.fromEntries(new FormData(form)) as Record<string, string>
+    const ditulis = f.nama.split('\n').map((n) => n.trim()).filter(Boolean)
+    const kelompok = ditulis.length ? ditulis : Array.from({ length: Number(f.jumlah) || 0 }, (_, i) => `Kelompok ${i + 1}`)
+    const ok = await ubah(
+      () => api('/api/tugas', { method: 'POST', json: { judul: f.judul, matkul: f.matkul, keterangan: f.keterangan, kuota: f.kuota || null, kelompok } }),
+      'tugas kelompok dibuat.',
+    )
+    if (ok) form.reset()
+  }
+
+  return (
+    <div className="admin-grid">
+      <div>
+        <form className="panel" onSubmit={buat}>
+          <h2 className="sub">bikin tugas kelompok</h2>
+          <label>
+            judul tugas
+            <input name="judul" maxLength={120} placeholder="makalah, presentasi, project…" required />
+          </label>
+          <label>
+            matkul
+            <select name="matkul" defaultValue="">
+              <option value="">—</option>
+              {MATKUL.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            keterangan
+            <textarea name="keterangan" rows={2} maxLength={500} placeholder="deadline, format, dll" />
+          </label>
+          <div className="form-2">
+            <label>
+              jumlah kelompok
+              <input name="jumlah" type="number" min={1} max={28} defaultValue={5} />
+            </label>
+            <label>
+              maks orang / kelompok
+              <input name="kuota" type="number" min={1} max={28} placeholder="bebas" />
+            </label>
+          </div>
+          <label>
+            nama kelompok (opsional, satu per baris)
+            <textarea name="nama" rows={3} placeholder={'kosongkan = Kelompok 1, Kelompok 2, …'} />
+          </label>
+          <button className="btn">buat</button>
+          {tampil}
+        </form>
+
+        <div className="panel">
+          <h2 className="sub">antrian validasi ({antrian.length})</h2>
+          {antrian.length === 0 && <p className="kosong">bersih. tidak ada yang nunggu.</p>}
+          <ul className="baris-list">
+            {antrian.map((a) => (
+              <li key={a.id}>
+                <span className="baris-list__isi">
+                  <b>{a.nama}</b> → {a.kelompok} <em>· {a.tugas}</em>
+                </span>
+                <button type="button" className="btn btn--kecil" onClick={() => status(a.id, 'diterima')}>
+                  acc
+                </button>
+                <button type="button" className="btn btn--kecil btn--merah" onClick={() => status(a.id, 'ditolak')}>
+                  tolak
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <div>
+        {tugas.length === 0 && <p className="kosong">belum ada tugas kelompok.</p>}
+        {tugas.map((t) => (
+          <AdminTugas key={t.id} t={t} ubah={ubah} status={status} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function AdminTugas({
+  t,
+  ubah,
+  status,
+}: {
+  t: Tugas
+  ubah: (fn: () => Promise<unknown>, sukses?: string) => Promise<boolean>
+  status: (id: number, s: StatusAnggota) => Promise<boolean>
+}) {
+  const { data } = useStore()
+  const terdaftar = new Set(t.kelompok.flatMap((k) => k.anggota.filter((a) => a.status !== 'ditolak').map((a) => a.user_id)))
+  const belum = data?.mahasiswa.filter((m) => !terdaftar.has(m.id)) ?? []
+
+  async function tambahKelompok(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const nama = new FormData(form).get('nama')
+    if (await ubah(() => api(`/api/tugas/${t.id}/kelompok`, { method: 'POST', json: { nama } }))) form.reset()
+  }
+
+  return (
+    <section className="panel tugas-admin">
+      <header className="tugas-admin__head">
+        <div>
+          <h2 className="sub">{t.judul}</h2>
+          <small>
+            {[t.matkul, t.kuota ? `maks ${t.kuota}/kelompok` : 'tanpa batas', tanggalPendek(t.created_at)].filter(Boolean).join(' · ')}
+          </small>
+        </div>
+        <div className="tugas-admin__aksi">
+          <button type="button" className="btn btn--kecil btn--ghost" onClick={() => ubah(() => api(`/api/tugas/${t.id}`, { method: 'PUT', json: { terbuka: !t.terbuka } }))}>
+            {t.terbuka ? 'tutup pendaftaran' : 'buka lagi'}
+          </button>
+          <button
+            type="button"
+            className="btn btn--kecil btn--merah"
+            onClick={() => confirm(`hapus "${t.judul}" beserta semua kelompoknya?`) && ubah(() => api(`/api/tugas/${t.id}`, { method: 'DELETE' }))}
+          >
+            hapus
+          </button>
+        </div>
+      </header>
+
+      {t.kelompok.map((k) => (
+        <div key={k.id} className="tugas-admin__kelompok">
+          <div className="tugas-admin__knama">
+            <b>{k.nama}</b>
+            <span>{k.anggota.filter((a) => a.status === 'diterima').length} acc</span>
+            <button
+              type="button"
+              className="x"
+              aria-label={`hapus ${k.nama}`}
+              onClick={() => confirm(`hapus ${k.nama}?`) && ubah(() => api(`/api/kelompok/${k.id}`, { method: 'DELETE' }))}
+            >
+              ×
+            </button>
+          </div>
+          <ul className="baris-list">
+            {k.anggota.length === 0 && <li className="kosong">kosong</li>}
+            {k.anggota.map((a) => (
+              <li key={a.id}>
+                <span className="baris-list__isi">
+                  {a.nama} <em className={`st st--${a.status}`}>{a.status}</em>
+                </span>
+                {a.status !== 'diterima' && (
+                  <button type="button" className="btn btn--kecil" onClick={() => status(a.id, 'diterima')}>
+                    acc
+                  </button>
+                )}
+                {a.status === 'menunggu' && (
+                  <button type="button" className="btn btn--kecil btn--merah" onClick={() => status(a.id, 'ditolak')}>
+                    tolak
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="x"
+                  aria-label={`keluarkan ${a.nama}`}
+                  onClick={() => confirm(`keluarkan ${a.nama} dari ${k.nama}?`) && ubah(() => api(`/api/anggota/${a.id}`, { method: 'DELETE' }))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+
+      <form className="form-inline" onSubmit={tambahKelompok}>
+        <input name="nama" maxLength={60} placeholder="nama kelompok baru" required />
+        <button className="btn btn--kecil">+ kelompok</button>
+      </form>
+
+      {belum.length > 0 && (
+        <p className="tugas-admin__belum">
+          <b>belum punya kelompok ({belum.length}):</b> {belum.map((m) => m.nama).join(', ')}
+        </p>
+      )}
+    </section>
   )
 }
 

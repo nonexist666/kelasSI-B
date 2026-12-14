@@ -5,7 +5,27 @@ export type Track = { id: number; judul: string; artis: string; file: string }
 export type Photo = { id: number; file: string; caption: string; created_at: string; user_id: number | null; uploader: string | null }
 export type Link = { id: number; label: string; url: string; keterangan: string }
 export type Pengumuman = { id: number; isi: string; created_at: string }
-export type PublicData = { mahasiswa: Mahasiswa[]; tracks: Track[]; photos: Photo[]; links: Link[]; announcements: Pengumuman[] }
+export type StatusAnggota = 'menunggu' | 'diterima' | 'ditolak'
+export type AnggotaKelompok = { id: number; user_id: number; nama: string; no_absen: number | null; status: StatusAnggota }
+export type Kelompok = { id: number; nama: string; anggota: AnggotaKelompok[] }
+export type Tugas = {
+  id: number
+  judul: string
+  matkul: string
+  keterangan: string
+  kuota: number | null
+  terbuka: boolean
+  created_at: string
+  kelompok: Kelompok[]
+}
+export type PublicData = {
+  mahasiswa: Mahasiswa[]
+  tracks: Track[]
+  photos: Photo[]
+  links: Link[]
+  announcements: Pengumuman[]
+  tugas: Tugas[]
+}
 export type Transaksi = { id: number; tipe: 'masuk' | 'keluar'; jumlah: number; keterangan: string; tanggal: string; user_id: number | null; nama: string | null }
 export type KasData = {
   transaksi: Transaksi[]

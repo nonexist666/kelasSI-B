@@ -15,6 +15,7 @@ export function Topbar() {
       <div className="nav__links">
         <a href={h('jadwal')}>jadwal</a>
         <a href={h('link')}>link</a>
+        <a href={h('kelompok')}>kelompok</a>
         <a href={h('galeri')}>galeri</a>
         <a href={h('kas')}>kas</a>
         <a href={h('anggota')}>anggota</a>

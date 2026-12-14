@@ -62,6 +62,32 @@ CREATE TABLE IF NOT EXISTS kas (
   tanggal TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS tugas (
+  id INTEGER PRIMARY KEY,
+  judul TEXT NOT NULL,
+  matkul TEXT NOT NULL DEFAULT '',
+  keterangan TEXT NOT NULL DEFAULT '',
+  kuota INTEGER,
+  terbuka INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS kelompok (
+  id INTEGER PRIMARY KEY,
+  tugas_id INTEGER NOT NULL REFERENCES tugas(id) ON DELETE CASCADE,
+  nama TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS anggota_kelompok (
+  id INTEGER PRIMARY KEY,
+  tugas_id INTEGER NOT NULL REFERENCES tugas(id) ON DELETE CASCADE,
+  kelompok_id INTEGER NOT NULL REFERENCES kelompok(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'menunggu' CHECK (status IN ('menunggu', 'diterima', 'ditolak')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (tugas_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

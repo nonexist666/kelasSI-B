@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { Mahasiswa } from '../lib/api'
 
 const ADLIB = ['(yeah)', '(skrrt)', '(ok)', '(uh)', '(what)', '(brr)', '(hah)', '(let\u2019s go)']
@@ -12,7 +13,9 @@ export function Anggota({ mahasiswa }: { mahasiswa: Mahasiswa[] }) {
         {mahasiswa.map((m, i) => (
           <li key={m.id}>
             <span className="credits__no">{String(m.no_absen ?? i + 1).padStart(2, '0')}</span>
-            <span className="credits__name">{m.nama}</span>
+            <Link to={`/m/${m.username}`} className="credits__name">
+              {m.nama}
+            </Link>
             {m.jabatan ? (
               <span className="credits__role">{m.jabatan}</span>
             ) : (

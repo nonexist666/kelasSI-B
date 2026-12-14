@@ -17,6 +17,7 @@ export function Topbar() {
         <a href={h('link')}>link</a>
         <a href={h('kelompok')}>kelompok</a>
         <a href={h('galeri')}>galeri</a>
+        <a href={h('pameran')}>pameran</a>
         <a href={h('kas')}>kas</a>
         <a href={h('anggota')}>anggota</a>
       </div>
@@ -28,7 +29,7 @@ export function Topbar() {
                 panel admin
               </Link>
             )}
-            <Link to="/akun" title="akun">
+            <Link to={user.role === 'mahasiswa' ? `/m/${user.username}` : '/akun'} title="profil & akun">
               {user.nama.toLowerCase()}
             </Link>
             <button type="button" onClick={() => logout()}>

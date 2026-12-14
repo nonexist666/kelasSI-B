@@ -133,8 +133,12 @@ const idParam = (c: Context) => Number(c.req.param('id'))
 app.get('/api/public', (c) => {
   return c.json({
     mahasiswa: db
-      .prepare("SELECT id, nama, no_absen, jabatan FROM users WHERE role = 'mahasiswa' ORDER BY no_absen, id")
+      .prepare(
+        `SELECT u.id, u.username, u.nama, u.no_absen, u.jabatan, p.avatar FROM users u
+         LEFT JOIN profil p ON p.user_id = u.id WHERE u.role = 'mahasiswa' ORDER BY u.no_absen, u.id`,
+      )
       .all(),
+    projects: db.prepare(`${SQL_PROJEK} ORDER BY pr.id DESC`).all(),
     tracks: db.prepare('SELECT id, judul, artis, file FROM tracks ORDER BY urutan, id').all(),
     videos: db
       .prepare(
@@ -374,6 +378,137 @@ app.delete('/api/videos/:id', perluLogin, async (c) => {
   db.prepare('DELETE FROM videos WHERE id = ?').run(idParam(c))
   await hapusFile(v.file)
   await hapusFile(v.poster)
+  return c.json({ ok: true })
+})
+
+/* ---------- profil & pameran ---------- */
+
+const SQL_PROJEK = `SELECT pr.id, pr.judul, pr.deskripsi, pr.tech, pr.demo_url, pr.repo_url, pr.cover, pr.created_at,
+  pr.user_id, u.nama, u.username FROM projects pr JOIN users u ON u.id = pr.user_id`
+const SOSMED = ['instagram', 'tiktok', 'x', 'linkedin', 'github'] as const
+const httpUrl = (u: string) => u === '' || /^https?:\/\/[^\s<>"]+$/i.test(u)
+
+function cariUser(username: string) {
+  return db.prepare('SELECT id, username, nama, role, no_absen, jabatan FROM users WHERE username = ?').get(username) as
+    | { id: number; username: string; nama: string; role: string; no_absen: number | null; jabatan: string | null }
+    | undefined
+}
+
+const bolehUbah = (c: Context<Env>, userId: number) => {
+  const u = c.get('user')
+  return !!u && (u.role === 'admin' || u.id === userId)
+}
+
+function pastikanProfil(userId: number) {
+  db.prepare('INSERT OR IGNORE INTO profil (user_id) VALUES (?)').run(userId)
+}
+
+app.get('/api/profil/:username', (c) => {
+  const u = cariUser(c.req.param('username') ?? '')
+  if (!u) return c.json({ error: 'mahasiswa tidak ditemukan' }, 404)
+  const profil = db
+    .prepare('SELECT bio, nim, skill, avatar, instagram, tiktok, x, linkedin, github, website FROM profil WHERE user_id = ?')
+    .get(u.id)
+  const projects = db.prepare(`${SQL_PROJEK} WHERE pr.user_id = ? ORDER BY pr.id DESC`).all(u.id)
+  return c.json({
+    user: u,
+    profil: profil ?? { bio: '', nim: '', skill: '', avatar: null, instagram: '', tiktok: '', x: '', linkedin: '', github: '', website: '' },
+    projects,
+  })
+})
+
+app.put('/api/profil/:username', perluLogin, async (c) => {
+  const u = cariUser(c.req.param('username') ?? '')
+  if (!u) return c.json({ error: 'mahasiswa tidak ditemukan' }, 404)
+  if (!bolehUbah(c, u.id)) return c.json({ error: 'bukan profil kamu' }, 403)
+  const b = await c.req.json<Record<string, unknown>>()
+  const teks = (k: string, maks: number) => String(b[k] ?? '').trim().slice(0, maks)
+  const sos = Object.fromEntries(SOSMED.map((k) => [k, teks(k, 120)]))
+  for (const [k, v] of Object.entries(sos)) {
+    if (/\s|[<>"]/.test(v) || (v.includes('://') && !httpUrl(v))) return c.json({ error: `${k} tidak valid` }, 400)
+  }
+  const website = teks('website', 200)
+  if (!httpUrl(website)) return c.json({ error: 'website harus diawali https://' }, 400)
+  pastikanProfil(u.id)
+  db.prepare(
+    `UPDATE profil SET bio = ?, nim = ?, skill = ?, instagram = ?, tiktok = ?, x = ?, linkedin = ?, github = ?, website = ?
+     WHERE user_id = ?`,
+  ).run(teks('bio', 600), teks('nim', 30), teks('skill', 200), sos.instagram, sos.tiktok, sos.x, sos.linkedin, sos.github, website, u.id)
+  return c.json({ ok: true })
+})
+
+app.post('/api/profil/:username/avatar', perluLogin, async (c) => {
+  const u = cariUser(c.req.param('username') ?? '')
+  if (!u) return c.json({ error: 'mahasiswa tidak ditemukan' }, 404)
+  if (!bolehUbah(c, u.id)) return c.json({ error: 'bukan profil kamu' }, 403)
+  try {
+    const file = await simpanFile((await c.req.parseBody()).file, 'image', 5)
+    pastikanProfil(u.id)
+    const lama = db.prepare('SELECT avatar FROM profil WHERE user_id = ?').get(u.id) as { avatar: string | null }
+    db.prepare('UPDATE profil SET avatar = ? WHERE user_id = ?').run(file, u.id)
+    if (lama.avatar) await hapusFile(lama.avatar)
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+function bacaProjek(b: Record<string, unknown>) {
+  const teks = (k: string, maks: number) => String(b[k] ?? '').trim().slice(0, maks)
+  const p = {
+    judul: teks('judul', 100),
+    deskripsi: teks('deskripsi', 1000),
+    tech: teks('tech', 200),
+    demo_url: teks('demo_url', 300),
+    repo_url: teks('repo_url', 300),
+  }
+  if (!p.judul) throw new Error('judul projek wajib diisi')
+  if (!httpUrl(p.demo_url) || !httpUrl(p.repo_url)) throw new Error('link harus diawali https://')
+  return p
+}
+
+app.post('/api/projects', perluLogin, async (c) => {
+  try {
+    const b = await c.req.parseBody()
+    const p = bacaProjek(b)
+    const cover = b.cover instanceof File && b.cover.size > 0 ? await simpanFile(b.cover, 'image', 8) : null
+    db.prepare('INSERT INTO projects (user_id, judul, deskripsi, tech, demo_url, repo_url, cover) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      c.get('user')!.id, p.judul, p.deskripsi, p.tech, p.demo_url, p.repo_url, cover,
+    )
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.put('/api/projects/:id', perluLogin, async (c) => {
+  const lama = db.prepare('SELECT user_id, cover FROM projects WHERE id = ?').get(idParam(c)) as
+    | { user_id: number; cover: string | null }
+    | undefined
+  if (!lama) return c.json({ error: 'projek tidak ada' }, 404)
+  if (!bolehUbah(c, lama.user_id)) return c.json({ error: 'bukan projek kamu' }, 403)
+  try {
+    const b = await c.req.parseBody()
+    const p = bacaProjek(b)
+    const cover = b.cover instanceof File && b.cover.size > 0 ? await simpanFile(b.cover, 'image', 8) : lama.cover
+    db.prepare('UPDATE projects SET judul = ?, deskripsi = ?, tech = ?, demo_url = ?, repo_url = ?, cover = ? WHERE id = ?').run(
+      p.judul, p.deskripsi, p.tech, p.demo_url, p.repo_url, cover, idParam(c),
+    )
+    if (lama.cover && cover !== lama.cover) await hapusFile(lama.cover)
+    return c.json({ ok: true })
+  } catch (e) {
+    return gagal(c, e)
+  }
+})
+
+app.delete('/api/projects/:id', perluLogin, async (c) => {
+  const lama = db.prepare('SELECT user_id, cover FROM projects WHERE id = ?').get(idParam(c)) as
+    | { user_id: number; cover: string | null }
+    | undefined
+  if (!lama) return c.json({ ok: true })
+  if (!bolehUbah(c, lama.user_id)) return c.json({ error: 'bukan projek kamu' }, 403)
+  db.prepare('DELETE FROM projects WHERE id = ?').run(idParam(c))
+  if (lama.cover) await hapusFile(lama.cover)
   return c.json({ ok: true })
 })
 

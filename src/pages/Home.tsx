@@ -8,6 +8,7 @@ import { Kelompok } from '../components/Kelompok'
 import { Links } from '../components/Links'
 import { Matkul } from '../components/Matkul'
 import { NowPlaying } from '../components/NowPlaying'
+import { Pameran } from '../components/Pameran'
 import { Papan } from '../components/Papan'
 import { Player } from '../components/Player'
 import { Tracklist } from '../components/Tracklist'
@@ -38,6 +39,7 @@ export function Home() {
             </div>
             <Kelompok tugas={data.tugas} />
             <Galeri photos={data.photos} videos={data.videos} />
+            <Pameran projects={data.projects} />
             <Kas />
             <Anggota mahasiswa={data.mahasiswa} />
           </>

@@ -53,6 +53,32 @@ CREATE TABLE IF NOT EXISTS videos (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS profil (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  bio TEXT NOT NULL DEFAULT '',
+  nim TEXT NOT NULL DEFAULT '',
+  skill TEXT NOT NULL DEFAULT '',
+  avatar TEXT,
+  instagram TEXT NOT NULL DEFAULT '',
+  tiktok TEXT NOT NULL DEFAULT '',
+  x TEXT NOT NULL DEFAULT '',
+  linkedin TEXT NOT NULL DEFAULT '',
+  github TEXT NOT NULL DEFAULT '',
+  website TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  judul TEXT NOT NULL,
+  deskripsi TEXT NOT NULL DEFAULT '',
+  tech TEXT NOT NULL DEFAULT '',
+  demo_url TEXT NOT NULL DEFAULT '',
+  repo_url TEXT NOT NULL DEFAULT '',
+  cover TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS links (
   id INTEGER PRIMARY KEY,
   label TEXT NOT NULL,

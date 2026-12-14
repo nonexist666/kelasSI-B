@@ -21,9 +21,9 @@ Ganti password setelah login (menu nama di kanan atas). Nama asli mahasiswa diub
 
 ## Hak akses
 
-- **Admin:** musik beranda, uang kas, tugas kelompok (buat kelompok, acc/tolak anggota), pengumuman, direct link, akun mahasiswa, hapus foto galeri.
-- **Mahasiswa:** pilih kelompok (menunggu acc admin), upload/hapus foto & video pendek (maks 30 detik, video panjang dipotong) sendiri di galeri, lihat uang kas, ganti password.
-- **Tamu:** jadwal, link, kelompok, galeri, musik. Uang kas hanya untuk yang login.
+- **Admin:** musik beranda, uang kas, tugas kelompok (buat kelompok, acc/tolak anggota), pengumuman, direct link, akun mahasiswa, hapus foto galeri, edit/hapus profil & projek siapa saja.
+- **Mahasiswa:** punya halaman profil sendiri di `/m/<username>` (foto, bio, skill, sosmed, GitHub, projek yang tampil juga di section pameran), pilih kelompok (menunggu acc admin), upload/hapus foto & video pendek (maks 30 detik, video panjang dipotong) sendiri di galeri, lihat uang kas, ganti password.
+- **Tamu:** jadwal, link, kelompok, galeri, pameran, profil mahasiswa, musik. Uang kas hanya untuk yang login.
 
 ## Data
 

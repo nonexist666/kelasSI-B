@@ -1,6 +1,36 @@
 export type Role = 'admin' | 'mahasiswa'
 export type User = { id: number; username: string; nama: string; role: Role }
-export type Mahasiswa = { id: number; nama: string; no_absen: number | null; jabatan: string | null }
+export type Mahasiswa = { id: number; username: string; nama: string; no_absen: number | null; jabatan: string | null; avatar: string | null }
+export type Projek = {
+  id: number
+  judul: string
+  deskripsi: string
+  tech: string
+  demo_url: string
+  repo_url: string
+  cover: string | null
+  created_at: string
+  user_id: number
+  nama: string
+  username: string
+}
+export type Profil = {
+  bio: string
+  nim: string
+  skill: string
+  avatar: string | null
+  instagram: string
+  tiktok: string
+  x: string
+  linkedin: string
+  github: string
+  website: string
+}
+export type ProfilData = {
+  user: { id: number; username: string; nama: string; role: Role; no_absen: number | null; jabatan: string | null }
+  profil: Profil
+  projects: Projek[]
+}
 export type Track = { id: number; judul: string; artis: string; file: string }
 export type Photo = { id: number; file: string; caption: string; created_at: string; user_id: number | null; uploader: string | null }
 export type Video = { id: number; file: string; poster: string; caption: string; durasi: number; created_at: string; user_id: number | null; uploader: string | null }
@@ -24,6 +54,7 @@ export type PublicData = {
   tracks: Track[]
   photos: Photo[]
   videos: Video[]
+  projects: Projek[]
   links: Link[]
   announcements: Pengumuman[]
   tugas: Tugas[]
@@ -64,3 +95,19 @@ export const tanggalPendek = (iso: string) =>
 
 export const hariIniISO = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
+
+const SOSMED_BASE: Record<string, string> = {
+  instagram: 'https://instagram.com/',
+  tiktok: 'https://tiktok.com/@',
+  x: 'https://x.com/',
+  linkedin: 'https://linkedin.com/in/',
+  github: 'https://github.com/',
+}
+
+export const sosmedUrl = (k: string, v: string) =>
+  /^https?:\/\//i.test(v) ? v : `${SOSMED_BASE[k] ?? ''}${v.replace(/^@/, '')}`
+
+export const sosmedLabel = (v: string) =>
+  /^https?:\/\//i.test(v) ? v.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') : `@${v.replace(/^@/, '')}`
+
+export const pisahTag = (s: string) => s.split(',').map((t) => t.trim()).filter(Boolean)
